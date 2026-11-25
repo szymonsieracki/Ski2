@@ -44,11 +44,10 @@ struct ContentView: View {
                 .tint(engine.isTracking ? .red : .green)
                 .controlSize(.large)
 
-                if !engine.isTracking {
-                    HStack(spacing: 24) {
-                        NavigationLink("Historia") { HistoryView() }
-                        NavigationLink("Mapa ośrodka") { SkiAreaMapView() }
-                    }
+                HStack(spacing: 24) {
+                    if !engine.isTracking { NavigationLink("Historia") { HistoryView() } }
+                    NavigationLink("Mapa ośrodka") { SkiAreaMapView(showTrack: false) }
+                    NavigationLink("Mapa z trasą") { SkiAreaMapView(showTrack: true) }
                 }
             }
             .padding()
@@ -130,14 +129,28 @@ struct SkiLayers: MapContent {
 
 struct SkiAreaMapView: View {
     @EnvironmentObject var skiMap: SkiMapStore
+    @EnvironmentObject var engine: TrackingEngine
+    let showTrack: Bool   // false = tylko pozycja i trasy ośrodka, true = także Twoja trasa
+    @State private var camera: MapCameraPosition = .userLocation(
+        fallback: .region(MKCoordinateRegion(
+            center: .init(latitude: 46.27, longitude: 10.84),
+            span: .init(latitudeDelta: 0.16, longitudeDelta: 0.2))))
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Map(initialPosition: .region(MKCoordinateRegion(
-                center: .init(latitude: 46.27, longitude: 10.84),
-                span: .init(latitudeDelta: 0.16, longitudeDelta: 0.2)))) {
+            Map(position: $camera) {
                 UserAnnotation()
                 if let d = skiMap.data { SkiLayers(data: d) }
+                if showTrack {   // trasa nagrywana na bieżąco
+                    ForEach(engine.segments) { s in
+                        MapPolyline(coordinates: s.coords)
+                            .stroke(s.kind == .run ? Color.purple : Color.cyan, lineWidth: 4)
+                    }
+                    if let c = engine.current {
+                        MapPolyline(coordinates: c.coords)
+                            .stroke(c.kind == .run ? Color.purple : Color.cyan, lineWidth: 5)
+                    }
+                }
             }
             .mapStyle(.hybrid(elevation: .realistic))
             .mapControls { MapUserLocationButton(); MapCompass(); MapScaleView() }
@@ -156,7 +169,7 @@ struct SkiAreaMapView: View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
             .padding(8)
         }
-        .navigationTitle("Madonna · Folgarida · Marilleva")
+        .navigationTitle(showTrack ? "Mapa z trasą" : "Mapa ośrodka")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button { Task { await skiMap.load(force: true) } } label: { Image(systemName: "arrow.clockwise") }
